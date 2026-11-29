@@ -135,7 +135,7 @@ rift/
 1. Use Rift to aggregate sightings, run web scans, and cluster high-fracture zones on the map.
 2. For promising locations, record video, audio, and sensor logs.
 3. Analyze the raw media with **Judge** (`python -m judge` or an `AnalysisSession`).
-4. Upload the resulting report JSON back into Rift. Judge-detected events appear as map pins with modality tags (slightly offset so stacked pins stay clickable). Provide `default_lat` / `default_lon` if the recordings were not at the New York default.
+4. Upload the resulting report JSON back into Rift. Judge-detected events appear as map pins with modality tags (slightly offset so stacked pins stay clickable). Site precedence: explicit form/query `default_lat` / `default_lon`, then report-embedded `default_lat` / `default_lon` or `parameters.site.{lat,lon}` (as written by Judge evidence-pack), then New York (`40.71, -74.0`) when no site was declared. A declared but incomplete or invalid pair is refused rather than pinned at New York.
 5. **EXPORT FOR JUDGE** downloads a manifest of what to collect next.
 
 ```python
