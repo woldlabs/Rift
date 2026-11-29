@@ -11,9 +11,32 @@ from ..core.detector import PortalDetector
 from ..core.events import Event, EventStore
 from ..core.geo import utc_now_iso, valid_coords
 from ..core.scanner import LocalIngester, make_web_scanner
-from ..integrations.judge import import_judge_report, is_judge_report, prepare_for_judge
+from ..integrations.judge import SiteCoordinateError, import_judge_report, is_judge_report, prepare_for_judge
 
 KNOWN_SOURCES = {"internet", "local", "user", "judge"}
+
+
+def _optional_request_coord(value, *, name: str):
+    """Parse a form/query coord, or return None when the field was omitted."""
+    if value in (None, ""):
+        return None
+    if isinstance(value, bool):
+        raise ValueError(f"{name} must be a number")
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a number") from exc
+
+
+def _request_import_site():
+    """Return (lat, lon) from form/query, with None meaning 'not provided'."""
+    lat_raw = request.form.get("default_lat") or request.args.get("default_lat")
+    lon_raw = request.form.get("default_lon") or request.args.get("default_lon")
+    return (
+        _optional_request_coord(lat_raw, name="default_lat"),
+        _optional_request_coord(lon_raw, name="default_lon"),
+    )
+
 
 
 def _parse_float(value, *, default: float | None = None, name: str = "value"):
@@ -213,19 +236,13 @@ def create_app(store_path: str | None = None, seed: bool = True) -> Flask:
 
                 if is_judge_report(parsed):
                     try:
-                        lat = _parse_float(
-                            request.form.get("default_lat") or request.args.get("default_lat"),
-                            default=40.71,
-                            name="default_lat",
-                        )
-                        lon = _parse_float(
-                            request.form.get("default_lon") or request.args.get("default_lon"),
-                            default=-74.0,
-                            name="default_lon",
-                        )
+                        lat, lon = _request_import_site()
                     except ValueError as exc:
                         return jsonify({"error": str(exc)}), 400
-                    events = import_judge_report(parsed, default_lat=lat, default_lon=lon)
+                    try:
+                        events = import_judge_report(parsed, default_lat=lat, default_lon=lon)
+                    except SiteCoordinateError as exc:
+                        return jsonify({"error": str(exc)}), 400
                 else:
                     events = get_ingester().ingest_json(parsed)
             elif fname.endswith(".csv"):
@@ -248,12 +265,13 @@ def create_app(store_path: str | None = None, seed: bool = True) -> Flask:
             if not data:
                 return jsonify({"error": "no file or json body"}), 400
             try:
-                lat = _parse_float(request.args.get("default_lat"), default=40.71, name="default_lat")
-                lon = _parse_float(request.args.get("default_lon"), default=-74.0, name="default_lon")
+                lat, lon = _request_import_site()
             except ValueError as exc:
                 return jsonify({"error": str(exc)}), 400
             try:
                 new_evs = import_judge_report(data, default_lat=lat, default_lon=lon)
+            except SiteCoordinateError as exc:
+                return jsonify({"error": str(exc)}), 400
             except Exception as exc:
                 return jsonify({"error": str(exc)}), 400
             added = get_store().add_many(new_evs)
@@ -262,20 +280,13 @@ def create_app(store_path: str | None = None, seed: bool = True) -> Flask:
         f = request.files["file"]
         content = f.read()
         try:
-            lat = _parse_float(
-                request.form.get("default_lat") or request.args.get("default_lat"),
-                default=40.71,
-                name="default_lat",
-            )
-            lon = _parse_float(
-                request.form.get("default_lon") or request.args.get("default_lon"),
-                default=-74.0,
-                name="default_lon",
-            )
+            lat, lon = _request_import_site()
         except ValueError as exc:
             return jsonify({"error": str(exc)}), 400
         try:
             new_evs = import_judge_report(content, default_lat=lat, default_lon=lon)
+        except SiteCoordinateError as exc:
+            return jsonify({"error": str(exc)}), 400
         except Exception as exc:
             return jsonify({"error": f"failed to import Judge report: {exc}"}), 400
 
